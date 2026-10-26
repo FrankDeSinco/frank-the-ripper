@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Frank The Ripper</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Frank The Ripper</h1>
+    <button id="expand" type="button" title="Open in a full tab">Expand</button>
+  </header>
+
+  <section id="consent" class="consent" hidden>
+    <h2>Before you start</h2>
+    <p>Frank The Ripper reads the page you are viewing to find its images: image addresses, inline SVG and canvas pixels. This happens on your device. Nothing is sent to the developer or to any third party, and nothing is stored.</p>
+    <p>Showing previews and downloading images makes your browser request those images from the websites that host them.</p>
+    <button id="consent-accept" type="button">Agree and scan this page</button>
+  </section>
+
+  <section class="controls">
+    <div class="formats" id="formats">
+      <label><input type="checkbox" data-format="jpg" checked> JPG <span data-count="jpg">0</span></label>
+      <label><input type="checkbox" data-format="png" checked> PNG <span data-count="png">0</span></label>
+      <label><input type="checkbox" data-format="webp" checked> WebP <span data-count="webp">0</span></label>
+      <label><input type="checkbox" data-format="other" checked> Other <span data-count="other">0</span></label>
+    </div>
+    <div class="row">
+      <label>Sort
+        <select id="sort">
+          <option value="default">Default order</option>
+          <option value="name">Name (A–Z)</option>
+          <option value="resolution">Resolution (largest first)</option>
+        </select>
+      </label>
+      <button id="select-all" type="button">Select all</button>
+      <button id="deselect" type="button">Deselect</button>
+    </div>
+  </section>
+
+  <main id="grid" class="grid" aria-live="polite"></main>
+
+  <footer class="actions">
+    <div id="status" class="status" role="status"></div>
+    <div class="row">
+      <button id="download-direct" type="button">Download direct</button>
+      <button id="download-zip" type="button">Download ZIP</button>
+      <button id="copy-links" type="button">Copy selected links</button>
+    </div>
+  </footer>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-body">
+      <button id="modal-close" type="button">Close</button>
+      <img id="modal-img" alt="Full preview">
+      <textarea id="modal-url" readonly rows="4"></textarea>
+    </div>
+  </div>
+
+  <script src="js/zip.js"></script>
+  <script src="js/popup.js"></script>
+</body>
+</html>

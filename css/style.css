@@ -1,0 +1,235 @@
+:root {
+     --bg: #ffffff;
+     --fg: #1d1d1f;
+     --muted: #6b6b73;
+     --line: #d9d9de;
+     --accent: #c0392b;
+     --card: #f5f5f7;
+     --sel: #c0392b;
+     color-scheme: light dark;
+}
+ @media (prefers-color-scheme: dark) {
+     :root {
+         --bg: #1c1c1e;
+         --fg: #f2f2f7;
+         --muted: #a0a0a8;
+         --line: #3a3a3f;
+         --card: #2a2a2e;
+    }
+}
+ * {
+     box-sizing: border-box;
+}
+ body {
+     margin: 0;
+     width: 560px;
+     min-height: 200px;
+     background: var(--bg);
+     color: var(--fg);
+     font: 13px/1.4 system-ui, sans-serif;
+     display: flex;
+     flex-direction: column;
+}
+ body.expanded {
+     width: auto;
+     height: 100vh;
+}
+ .bar {
+     display: flex;
+     justify-content: space-between;
+     align-items: center;
+     padding: 8px 12px;
+     border-bottom: 1px solid var(--line);
+}
+ h1 {
+     font-size: 15px;
+     margin: 0;
+}
+ body.consenting .controls, body.consenting .grid, body.consenting .actions {
+     display: none;
+}
+ .consent {
+     padding: 16px 12px;
+     display: grid;
+     gap: 8px;
+}
+ .consent[hidden] {
+     display: none;
+}
+ .consent h2 {
+     font-size: 14px;
+     margin: 0;
+}
+ .consent p {
+     margin: 0;
+}
+ .consent button {
+     justify-self: start;
+}
+ .controls {
+     padding: 8px 12px;
+     display: grid;
+     gap: 6px;
+     border-bottom: 1px solid var(--line);
+}
+ .formats, .row {
+     display: flex;
+     gap: 12px;
+     align-items: center;
+     flex-wrap: wrap;
+}
+ .formats span {
+     color: var(--muted);
+}
+ button, select {
+     font: inherit;
+     color: inherit;
+     background: var(--card);
+     border: 1px solid var(--line);
+     border-radius: 6px;
+     padding: 4px 10px;
+     cursor: pointer;
+}
+ button:hover:not(:disabled) {
+     border-color: var(--accent);
+}
+ button:disabled {
+     opacity: .5;
+     cursor: default;
+}
+ button:focus-visible, select:focus-visible, input:focus-visible, .card:focus-visible {
+     outline: 2px solid var(--accent);
+     outline-offset: 2px;
+}
+ .grid {
+     flex: 1;
+     overflow-y: auto;
+     max-height: 380px;
+     padding: 12px;
+     display: grid;
+     gap: 10px;
+     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+     align-content: start;
+}
+ body.expanded .grid {
+     max-height: none;
+     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+ .card {
+     position: relative;
+     background: var(--card);
+     border: 2px solid transparent;
+     border-radius: 8px;
+     overflow: hidden;
+     cursor: pointer;
+     aspect-ratio: 1;
+}
+ .card.selected {
+     border-color: var(--sel);
+}
+ .card img {
+     width: 100%;
+     height: 100%;
+     object-fit: contain;
+     display: block;
+}
+ .badge {
+     position: absolute;
+     left: 4px;
+     bottom: 4px;
+     background: rgba(0,0,0,.7);
+     color: #fff;
+     font-size: 11px;
+     padding: 1px 5px;
+     border-radius: 4px;
+}
+ .kind {
+     position: absolute;
+     left: 4px;
+     top: 4px;
+     background: rgba(0,0,0,.7);
+     color: #fff;
+     font-size: 10px;
+     padding: 1px 5px;
+     border-radius: 4px;
+}
+ .preview {
+     position: absolute;
+     right: 4px;
+     top: 4px;
+     padding: 0 6px;
+}
+ .card.selected::after {
+     content: "✓";
+     position: absolute;
+     right: 6px;
+     bottom: 4px;
+     color: #fff;
+     background: var(--sel);
+     border-radius: 50%;
+     width: 18px;
+     height: 18px;
+     text-align: center;
+     font-size: 12px;
+     line-height: 18px;
+}
+ .actions {
+     padding: 8px 12px;
+     border-top: 1px solid var(--line);
+     display: grid;
+     gap: 6px;
+}
+ .status {
+     color: var(--muted);
+     min-height: 1.4em;
+}
+ .status.error {
+     color: var(--accent);
+}
+ .empty {
+     grid-column: 1 / -1;
+     color: var(--muted);
+     text-align: center;
+     padding: 24px 0;
+}
+ .modal {
+     position: fixed;
+     inset: 0;
+     background: rgba(0,0,0,.75);
+     display: flex;
+     align-items: center;
+     justify-content: center;
+     padding: 12px;
+}
+ .modal[hidden] {
+     display: none;
+}
+ .modal-body {
+     background: var(--bg);
+     border-radius: 8px;
+     padding: 10px;
+     max-width: 100%;
+     max-height: 100%;
+     display: grid;
+     gap: 8px;
+     grid-template-rows: auto 1fr auto;
+}
+ .modal-body img {
+     max-width: 100%;
+     max-height: 60vh;
+     object-fit: contain;
+     justify-self: center;
+}
+ .modal-body textarea {
+     width: 100%;
+     font: 11px/1.3 ui-monospace, monospace;
+     background: var(--card);
+     color: var(--fg);
+     border: 1px solid var(--line);
+     border-radius: 6px;
+     resize: none;
+}
+ .modal-body button {
+     justify-self: end;
+}
+ 
