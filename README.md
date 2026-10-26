@@ -12,6 +12,7 @@
 * **Multiple Download Options:**
   * **Direct Download:** Save selected images straight to your default downloads directory.
   * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive.
+* **Rescan:** Re-read the page after it changes (infinite scroll, lazy loading); your selection is kept for images that are still there.
 * **Bulk Copy Links:** Instantly copy all selected image URLs or Data URIs directly to your system clipboard.
 * **Expandable Layout:** Open the tool in a full browser tab for higher visibility and larger grid views.
 

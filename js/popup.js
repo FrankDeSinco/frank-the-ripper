@@ -258,7 +258,7 @@ function closeModal() {
 // Actions
 // ---------------------------------------------------------------------------
 async function run(label, action) {
-  const buttons = ['download-direct', 'download-zip', 'copy-links'].map($);
+  const buttons = ['download-direct', 'download-zip', 'copy-links', 'rescan'].map($);
   buttons.forEach((b) => { b.disabled = true; });
   setStatus(label);
   try {
@@ -266,6 +266,7 @@ async function run(label, action) {
   } catch (err) {
     setStatus(err.message, true);
   } finally {
+    $('rescan').disabled = false;
     updateActions();
   }
 }
@@ -309,31 +310,9 @@ async function downloadZip() {
   return failed ? `ZIP started with ${added} image(s); ${failed} could not be fetched.` : `ZIP started with ${added} image(s).`;
 }
 
-async function copyTextToClipboard(text) {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return;
-    } catch (err) {
-      // Fall back to the legacy copy path when the browser blocks the async API.
-    }
-  }
-
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.left = '-9999px';
-  document.body.append(area);
-  area.select();
-  const ok = document.execCommand('copy');
-  area.remove();
-  if (!ok) throw new Error('Clipboard access is unavailable in this browser context.');
-}
-
 async function copyLinks() {
   const list = targets();
-  await copyTextToClipboard(list.map((i) => i.src).join('\n'));
+  await navigator.clipboard.writeText(list.map((i) => i.src).join('\n'));
   return `Copied ${list.length} link(s).`;
 }
 
@@ -344,9 +323,6 @@ async function resolveTabId() {
   const param = new URLSearchParams(location.search).get('tabId');
   if (param) return Number(param);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab || typeof tab.id !== 'number') {
-    throw new Error('No active tab is available to scan.');
-  }
   return tab.id;
 }
 
@@ -392,6 +368,7 @@ function bindControls(tabId) {
     updateActions();
   });
 
+  $('rescan').addEventListener('click', () => run('Scanning page…', () => refresh(tabId)));
   $('download-direct').addEventListener('click', () => run('Starting downloads…', downloadDirect));
   $('download-zip').addEventListener('click', () => run('Building ZIP…', downloadZip));
   $('copy-links').addEventListener('click', () => run('Copying…', copyLinks));
@@ -399,6 +376,38 @@ function bindControls(tabId) {
   $('modal-close').addEventListener('click', closeModal);
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+}
+
+// Scan the tab and sync the grid. Cards for images that are still present are
+// kept (no thumbnail reload, selection preserved); gone ones are removed, new ones added.
+async function refresh(tabId) {
+  const { images, skipped } = await scan(tabId);
+  const grid = $('grid');
+  const present = new Set(images.map((i) => i.src));
+  for (const [src, card] of state.cards) {
+    if (present.has(src)) continue;
+    card.remove();
+    state.cards.delete(src);
+    state.selected.delete(src);
+    state.dims.delete(src);
+  }
+  for (const img of images) {
+    if (state.cards.has(img.src)) continue;
+    const card = buildCard(img);
+    state.cards.set(img.src, card);
+    grid.append(card);
+  }
+  state.images = images;
+
+  grid.querySelector('.empty')?.remove();
+  if (images.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = 'No images found on this page.';
+    grid.append(empty);
+  }
+  render();
+  return `Found ${images.length} image(s).` + (skipped ? ` ${skipped} item(s) skipped (tainted canvas, blob:, malformed or non-image URL).` : '');
 }
 
 // In-product disclosure, shown once before the first scan. Consent is remembered
@@ -423,24 +432,9 @@ async function init() {
   bindControls(tabId);
   updateActions();
   await awaitConsent();
+  $('rescan').disabled = false;
   setStatus('Scanning page…');
-
-  const { images, skipped } = await scan(tabId);
-  state.images = images;
-  const grid = $('grid');
-  if (images.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = 'No images found on this page.';
-    grid.append(empty);
-  }
-  for (const img of images) {
-    const card = buildCard(img);
-    state.cards.set(img.src, card);
-    grid.append(card);
-  }
-  render();
-  setStatus(`Found ${images.length} image(s).` + (skipped ? ` ${skipped} item(s) skipped (tainted canvas, blob:, malformed or non-image URL).` : ''));
+  setStatus(await refresh(tabId));
 }
 
 init().catch((err) => setStatus(`Cannot scan this page: ${err.message}`, true));
