@@ -38,6 +38,12 @@
       <button id="deselect" type="button">Deselect</button>
       <button id="rescan" type="button" title="Scan the page again" disabled>Rescan</button>
     </div>
+    <div class="row">
+      <label>Min size
+        <input type="range" id="min-size" min="0" max="2000" step="50" value="0">
+        <span id="min-size-value">0 px</span>
+      </label>
+    </div>
   </section>
 
   <main id="grid" class="grid" aria-live="polite"></main>
