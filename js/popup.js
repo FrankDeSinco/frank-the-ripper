@@ -14,11 +14,16 @@ const DOWNLOAD_DIR = 'FrankTheRipper';
 function scanFrame() {
   const found = new Map();
   let skipped = 0; // tainted canvases and blob: URLs the popup cannot read
+  // Attributes zoom/lightbox/lazy-load plugins use to point at the full-size file.
+  const ORIGINAL_ATTRS = ['data-original', 'data-orig-file', 'data-large_image', 'data-zoom-image', 'data-full-url', 'data-hires'];
+  const IMAGE_PATH = /\.(?:jpe?g|png|webp|gif|avif|bmp|tiff?)$/i;
 
-  const add = (src, kind) => {
+  const add = (src, kind, hints = []) => {
     if (!src) return;
     if (src.startsWith('blob:')) { skipped++; return; }
-    if (!found.has(src)) found.set(src, { src, kind });
+    const entry = found.get(src);
+    if (entry) entry.hints.push(...hints);
+    else found.set(src, { src, kind, hints });
   };
   // Page-controlled strings: one malformed URL must not abort the whole scan.
   const absolute = (url) => {
@@ -45,16 +50,20 @@ function scanFrame() {
       const tag = el.localName;
 
       if (tag === 'img') {
+        const hints = ORIGINAL_ATTRS.map((a) => absolute(el.getAttribute(a))).filter(Boolean);
+        const link = el.closest('a[href]');
+        if (link && IMAGE_PATH.test(link.pathname)) hints.push(link.href);
+
         const lazy = el.getAttribute('data-src');
         const lazySet = el.getAttribute('data-srcset');
         const set = el.getAttribute('srcset');
         const own = (set && largestOfSrcset(set)) || el.currentSrc || el.getAttribute('src');
         // A data: src next to data-src is a lazy-load placeholder, not content.
         if (own && !(lazy && own.startsWith('data:'))) {
-          add(own.startsWith('data:') ? own : absolute(own), 'img');
+          add(own.startsWith('data:') ? own : absolute(own), 'img', hints);
         }
-        if (lazy) add(absolute(lazy), 'lazy');
-        if (lazySet) add(absolute(largestOfSrcset(lazySet)), 'lazy');
+        if (lazy) add(absolute(lazy), 'lazy', hints);
+        if (lazySet) add(absolute(largestOfSrcset(lazySet)), 'lazy', hints);
       } else if (tag === 'source') {
         const set = el.getAttribute('srcset');
         if (set) add(absolute(largestOfSrcset(set)), 'picture');
@@ -111,12 +120,75 @@ function baseNameOf(src) {
 
 // Unique, ordered file name. mimeType is only known after fetching (ZIP path).
 function fileNameOf(img, index, mimeType = '') {
-  let name = baseNameOf(img.src);
+  const src = originalUrl(img.src);
+  let name = baseNameOf(src);
   if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
-    const ext = extOf(img.src) || extFromMime(mimeType);
+    const ext = extOf(src) || extFromMime(mimeType);
     if (ext) name += '.' + ext;
   }
   return `${String(index + 1).padStart(3, '0')}-${name}`;
+}
+
+// ---------------------------------------------------------------------------
+// Original-image resolution. Rewrite rules are guesses; findOriginal() only
+// keeps a candidate that loads and is larger than the scanned image.
+// ---------------------------------------------------------------------------
+const PROBE_CONCURRENCY = 4;
+const RESIZE_PARAMS = ['w', 'h', 'width', 'height', 'resize', 'fit', 'crop'];
+const PATH_RULES = [
+  [/-\d+x\d+(\.[a-z0-9]+)$/i, '$1'],                                                              // WordPress: name-300x200.jpg
+  [/_(?:\d+x\d*|x\d+|pico|icon|thumb|small|compact|medium|large|grande)(\.[a-z0-9]+)$/i, '$1'], // Shopify: name_300x.jpg
+  [/\/thumb\/(.+\.\w+)\/\d+px-[^/]+$/, '/$1'],                                                    // Wikimedia: /thumb/a/ab/F.jpg/300px-F.jpg
+  [/\._[^./]+_(\.[a-z0-9]+)$/i, '$1'],                                                            // Amazon: id._SX300_.jpg
+  [/=[swh]\d+[\w-]*$/, '=s0'],                                                                    // Google image hosts: id=w300-h200
+  [/^\/\d+x\//, '/originals/'],                                                                   // Pinterest: /236x/ab/id.jpg
+];
+
+function derivedUrl(src) {
+  if (src.startsWith('data:')) return src;
+  const u = new URL(src);
+  for (const [pattern, replacement] of PATH_RULES) u.pathname = u.pathname.replace(pattern, replacement);
+  for (const param of RESIZE_PARAMS) u.searchParams.delete(param);
+  if (u.hostname === 'pbs.twimg.com' && u.searchParams.has('name')) u.searchParams.set('name', 'orig');
+  return u.href;
+}
+
+function measure(url) {
+  return new Promise((resolve, reject) => {
+    const probe = new Image();
+    probe.onload = () => resolve({ w: probe.naturalWidth, h: probe.naturalHeight });
+    probe.onerror = () => reject(new Error('load failed'));
+    probe.src = url;
+  });
+}
+
+// Largest of {scanned src, page hints, derived URL} that actually loads.
+// A candidate that fails to load is a wrong guess, not an error.
+async function findOriginal(img) {
+  let best;
+  try { best = { url: img.src, ...(await measure(img.src)) }; } catch { return { url: img.src }; }
+  for (const url of new Set([...img.hints, derivedUrl(img.src)])) {
+    if (url === img.src || !ALLOWED_SRC.test(url)) continue;
+    try {
+      const size = await measure(url);
+      if (size.w * size.h > best.w * best.h) best = { url, ...size };
+    } catch { /* wrong guess */ }
+  }
+  return best;
+}
+
+async function resolveOriginals(images) {
+  const queue = images.filter((i) => !state.originals.has(i.src));
+  const worker = async () => {
+    for (let img = queue.shift(); img; img = queue.shift()) {
+      const original = await findOriginal(img);
+      if (!state.cards.has(img.src)) continue; // removed by a rescan meanwhile
+      state.originals.set(img.src, original);
+      updateBadge(img.src);
+      if (needsRerender()) scheduleRender();
+    }
+  };
+  await Promise.all(Array.from({ length: PROBE_CONCURRENCY }, worker));
 }
 
 // ---------------------------------------------------------------------------
@@ -124,13 +196,28 @@ function fileNameOf(img, index, mimeType = '') {
 // ---------------------------------------------------------------------------
 const $ = (id) => document.getElementById(id);
 const state = {
-  images: [],              // [{ src, kind, format }]
+  images: [],              // [{ src, kind, format, hints }]
   selected: new Set(),     // src values
   formats: new Set(FORMATS),
   sort: 'default',
+  minSize: 0,              // px; hides images whose shorter side is smaller
   dims: new Map(),         // src -> { w, h }, filled when thumbnails load
   cards: new Map(),        // src -> card element
+  originals: new Map(),    // src -> { url, w, h } (url === src when no larger original was found)
+  resolving: Promise.resolve(),
 };
+
+const originalUrl = (src) => state.originals.get(src)?.url ?? src;
+const sizeOf = (src) => { const o = state.originals.get(src); return o?.w ? o : state.dims.get(src); };
+
+function updateBadge(src) {
+  const size = sizeOf(src);
+  if (!size) return;
+  const upgraded = originalUrl(src) !== src;
+  const badge = state.cards.get(src).querySelector('.badge');
+  badge.textContent = `${size.w}x${size.h}` + (upgraded ? ' ↑' : '');
+  badge.title = upgraded ? 'Larger original found' : '';
+}
 
 function setStatus(text, isError = false) {
   const el = $('status');
@@ -138,15 +225,27 @@ function setStatus(text, isError = false) {
   el.classList.toggle('error', isError);
 }
 
-const visible = () => state.images.filter((i) => state.formats.has(i.format));
+// Images with no known size (failed or intrinsically unsized, e.g. some SVGs) stay visible.
+const bigEnough = (src) => {
+  const size = sizeOf(src);
+  return !size?.w || Math.min(size.w, size.h) >= state.minSize;
+};
+const visible = () => state.images.filter((i) => state.formats.has(i.format) && bigEnough(i.src));
+// Sort or size filter depends on dimensions that arrive after the first render.
+const needsRerender = () => state.sort === 'resolution' || state.minSize > 0;
 const targets = () => visible().filter((i) => state.selected.has(i.src));
+
+async function resolvedTargets() {
+  await state.resolving;
+  return targets();
+}
 
 function sorted(list) {
   const copy = [...list];
   if (state.sort === 'name') {
     copy.sort((a, b) => baseNameOf(a.src).localeCompare(baseNameOf(b.src)));
   } else if (state.sort === 'resolution') {
-    const area = (i) => { const d = state.dims.get(i.src); return d ? d.w * d.h : 0; };
+    const area = (i) => { const d = sizeOf(i.src); return d ? d.w * d.h : 0; };
     copy.sort((a, b) => area(b) - area(a));
   }
   return copy;
@@ -182,8 +281,8 @@ function buildCard(img) {
 
   thumb.addEventListener('load', () => {
     state.dims.set(img.src, { w: thumb.naturalWidth, h: thumb.naturalHeight });
-    badge.textContent = `${thumb.naturalWidth}x${thumb.naturalHeight}`;
-    if (state.sort === 'resolution') scheduleRender();
+    updateBadge(img.src);
+    if (needsRerender()) scheduleRender();
   });
   thumb.addEventListener('error', () => { badge.textContent = 'failed'; });
 
@@ -244,8 +343,9 @@ function updateActions() {
 // Preview modal
 // ---------------------------------------------------------------------------
 function openModal(img) {
-  $('modal-img').src = img.src;
-  $('modal-url').value = img.src;
+  const url = originalUrl(img.src);
+  $('modal-img').src = url;
+  $('modal-url').value = url;
   $('modal').hidden = false;
   $('modal-close').focus();
 }
@@ -272,10 +372,10 @@ async function run(label, action) {
 }
 
 async function downloadDirect() {
-  const list = targets();
+  const list = await resolvedTargets();
   const results = await Promise.allSettled(list.map((img, i) =>
     chrome.downloads.download({
-      url: img.src,
+      url: originalUrl(img.src),
       filename: `${DOWNLOAD_DIR}/${fileNameOf(img, i)}`,
       conflictAction: 'uniquify',
     })));
@@ -285,9 +385,9 @@ async function downloadDirect() {
 }
 
 async function downloadZip() {
-  const list = targets();
+  const list = await resolvedTargets();
   const fetched = await Promise.allSettled(list.map(async (img) => {
-    const res = await fetch(img.src);
+    const res = await fetch(originalUrl(img.src));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.blob();
   }));
@@ -311,8 +411,8 @@ async function downloadZip() {
 }
 
 async function copyLinks() {
-  const list = targets();
-  await navigator.clipboard.writeText(list.map((i) => i.src).join('\n'));
+  const list = await resolvedTargets();
+  await navigator.clipboard.writeText(list.map((i) => originalUrl(i.src)).join('\n'));
   return `Copied ${list.length} link(s).`;
 }
 
@@ -358,6 +458,11 @@ function bindControls(tabId) {
     render();
   });
   $('sort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
+  $('min-size').addEventListener('input', (e) => {
+    state.minSize = Number(e.target.value);
+    $('min-size-value').textContent = `${state.minSize} px`;
+    render();
+  });
   $('select-all').addEventListener('click', () => {
     visible().forEach((i) => { state.selected.add(i.src); syncCard(i.src); });
     updateActions();
@@ -390,6 +495,7 @@ async function refresh(tabId) {
     state.cards.delete(src);
     state.selected.delete(src);
     state.dims.delete(src);
+    state.originals.delete(src);
   }
   for (const img of images) {
     if (state.cards.has(img.src)) continue;
@@ -407,6 +513,7 @@ async function refresh(tabId) {
     grid.append(empty);
   }
   render();
+  state.resolving = state.resolving.then(() => resolveOriginals(images));
   return `Found ${images.length} image(s).` + (skipped ? ` ${skipped} item(s) skipped (tainted canvas, blob:, malformed or non-image URL).` : '');
 }
 
