@@ -458,11 +458,15 @@ function bindControls(tabId) {
     render();
   });
   $('sort').addEventListener('change', (e) => { state.sort = e.target.value; render(); });
-  $('min-size').addEventListener('input', (e) => {
-    state.minSize = Number(e.target.value);
-    $('min-size-value').textContent = `${state.minSize} px`;
+  // Slider and number box edit the same value; each updates the other, never itself
+  // (rewriting the box mid-typing would fight the user).
+  const setMinSize = (value, mirror) => {
+    state.minSize = Math.max(0, Number(value) || 0);
+    $(mirror).value = state.minSize;
     render();
-  });
+  };
+  $('min-size').addEventListener('input', (e) => setMinSize(e.target.value, 'min-size-value'));
+  $('min-size-value').addEventListener('input', (e) => setMinSize(e.target.value, 'min-size'));
   $('select-all').addEventListener('click', () => {
     visible().forEach((i) => { state.selected.add(i.src); syncCard(i.src); });
     updateActions();
