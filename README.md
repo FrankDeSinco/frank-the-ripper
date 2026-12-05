@@ -5,10 +5,21 @@
 ## 🌟 Key Features
 
 * **Advanced Media Extraction:** Scans and collects images from standard `<img>` tags, CSS background images, HTML5 `<canvas>` elements, inline `<svg>` graphics, Base64 (Data URIs), lazy-loaded images (`data-src`, `srcset`), **Shadow DOM** roots, and **iFrames** across the webpage.
+* **Original Image Detection:** When a scanned image looks like a preview or thumbnail, the extension looks for the full-size original and uses it instead. Candidates come from:
+  * a wrapping `<a href>` that points at an image file (the classic lightbox pattern),
+  * zoom and lazy-load attributes such as `data-original`, `data-orig-file`, `data-large_image`, `data-zoom-image`, `data-full-url` and `data-hires`,
+  * known CDN thumbnail URL patterns (WordPress, Shopify, Wikimedia, Amazon, Google image hosts, Pinterest, Twitter/X) and common resize query parameters (`w`, `h`, `width`, `height`, `resize`, `fit`, `crop`).
+
+  A candidate is only used if it actually loads **and** has a larger resolution than the scanned image, so a wrong guess is harmless. Images with a larger original found are marked with **↑** on the resolution badge. The preview, **Download Direct**, **Download ZIP**, **Copy Selected Links** and the **Resolution** sort all use the original.
 * **Format Filtering:** Toggle visibility between JPG, PNG, WebP and Other image formats with one-click checkboxes.
+* **Minimum Size Filter:** A slider (0–5000 px, in steps of 10) hides small images such as icons and tracking pixels. Type an exact value in the number box next to it when the slider is not precise enough; both controls stay in sync.
+  * An image passes when its **shorter side** is at least the chosen value, so a very wide, very thin banner is filtered out too.
+  * The original's size is used when one was found, so a small thumbnail with a large original stays visible.
+  * Images with no known size (failed to load, or SVGs without intrinsic dimensions) stay visible.
+  * Hidden images are excluded from **Select all** and from every download or copy action.
 * **Flexible Sorting Options:** Sort discovered images by **Default Order**, **Name (A–Z)**, or **Resolution (Largest First)**.
 * **Image Dimension Badges:** Displays resolution details (e.g., `1920x1080`) directly on each thumbnail preview.
-* **Full Preview Modal:** Zoom into images and view their full direct URLs or Data URIs without leaving the extension popup.
+* **Full Preview Modal:** Zoom into images and view their full direct URLs or Data URIs without leaving the extension popup. For images with a larger original, the original is shown.
 * **Multiple Download Options:**
   * **Direct Download:** Save selected images straight to your default downloads directory.
   * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive.
@@ -39,10 +50,19 @@ Frank The Ripper/
 ## 📋 How to Use
 
 1. Navigate to any webpage containing images. On first use, read and accept the short in-product disclosure.
-2. Open **Frank The Ripper** from your Chrome extension toolbar.
-3. Use the **format checkboxes** (JPG, PNG, WebP, Other) or **sort menu** to organize the extracted images.
-4. Click on individual image cards to select or deselect them. Use **Select All** or **Deselect** for quick selection.
+2. Open **Frank The Ripper** from your Chrome extension toolbar. For pages with many images, click **Expand** to work in a full tab.
+3. Use the **format checkboxes** (JPG, PNG, WebP, Other), the **sort menu** and the **Min size** slider (or number box) to organize the extracted images and hide small ones.
+4. Click on individual image cards to select or deselect them. Use **Select all** or **Deselect** for quick selection.
 5. Choose your desired action:
    * **Download Direct:** Downloads all selected files individually.
    * **Download ZIP:** Packages all selected images into a downloadable `.zip` file.
    * **Copy Selected Links:** Copies image URLs or Data URIs to your clipboard.
+
+## ⚠️ Notes and Limitations
+
+* **Original detection is heuristic.** The attribute names and CDN rewrite rules cover common cases, not every site. If no larger original loads, the scanned image is kept.
+* **Bandwidth.** Verifying an original loads each candidate in full, four at a time. Pages with many multi-megabyte originals use real bandwidth.
+* **Popup lifetime.** The popup closes when it loses focus, which cancels original detection in progress. Use **Expand** for reliable results.
+* **Short waits before actions.** Download and copy actions wait for original detection to finish, so a click right after a scan can pause briefly.
+* **Hotlink protection.** An original on a site that blocks hotlinking fails to load and the scanned URL is kept.
+* **No de-duplication.** Two thumbnails that resolve to the same original are both listed and would be downloaded twice.

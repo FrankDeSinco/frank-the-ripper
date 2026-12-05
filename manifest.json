@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Frank The Ripper",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Detect, preview, filter, and download images from any webpage.",
   "action": {
     "default_title": "Frank The Ripper",
