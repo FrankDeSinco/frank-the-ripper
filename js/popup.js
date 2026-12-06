@@ -163,11 +163,14 @@ function measure(url) {
 }
 
 // Largest of {scanned src, page hints, derived URL} that actually loads.
-// A candidate that fails to load is a wrong guess, not an error.
+// A candidate that fails to load is a wrong guess, not an error, and so is
+// a URL the rewrite rules cannot handle.
 async function findOriginal(img) {
   let best;
   try { best = { url: img.src, ...(await measure(img.src)) }; } catch { return { url: img.src }; }
-  for (const url of new Set([...img.hints, derivedUrl(img.src)])) {
+  const candidates = new Set(img.hints);
+  try { candidates.add(derivedUrl(img.src)); } catch { /* unparsable URL: no derived guess */ }
+  for (const url of candidates) {
     if (url === img.src || !ALLOWED_SRC.test(url)) continue;
     try {
       const size = await measure(url);
@@ -202,7 +205,7 @@ const state = {
   sort: 'default',
   minSize: 0,              // px; hides images whose shorter side is smaller
   dims: new Map(),         // src -> { w, h }, filled when thumbnails load
-  cards: new Map(),        // src -> card element
+  cards: new Map(),        // src -> cell element (.cell wraps the .card and its preview button)
   originals: new Map(),    // src -> { url, w, h } (url === src when no larger original was found)
   resolving: Promise.resolve(),
 };
@@ -251,15 +254,21 @@ function sorted(list) {
   return copy;
 }
 
-function buildCard(img) {
+// A cell holds the selectable card (role=checkbox) and, as its sibling, the
+// preview button: interactive elements must not be nested inside a checkbox.
+function buildCell(img) {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+
   const card = document.createElement('div');
   card.className = 'card';
   card.tabIndex = 0;
   card.setAttribute('role', 'checkbox');
   card.setAttribute('aria-checked', 'false');
+  card.setAttribute('aria-label', baseNameOf(img.src));
 
   const thumb = document.createElement('img');
-  thumb.alt = baseNameOf(img.src);
+  thumb.alt = '';
   thumb.loading = 'lazy';
   thumb.src = img.src;
 
@@ -277,7 +286,7 @@ function buildCard(img) {
   preview.textContent = '🔍';
   preview.title = 'Preview';
   preview.setAttribute('aria-label', 'Preview ' + baseNameOf(img.src));
-  preview.addEventListener('click', (e) => { e.stopPropagation(); openModal(img); });
+  preview.addEventListener('click', () => openModal(img));
 
   thumb.addEventListener('load', () => {
     state.dims.set(img.src, { w: thumb.naturalWidth, h: thumb.naturalHeight });
@@ -296,18 +305,19 @@ function buildCard(img) {
     if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); }
   });
 
-  card.append(thumb, kind, badge, preview);
-  return card;
+  card.append(thumb, kind, badge);
+  cell.append(card, preview);
+  return cell;
 }
 
 function syncCard(src) {
   const on = state.selected.has(src);
-  const card = state.cards.get(src);
+  const card = state.cards.get(src).querySelector('.card');
   card.classList.toggle('selected', on);
   card.setAttribute('aria-checked', String(on));
 }
 
-// Cards are built once; filtering/sorting only hides and reorders them,
+// Cells are built once; filtering/sorting only hides and reorders them,
 // so thumbnails are never reloaded.
 let renderQueued = false;
 function scheduleRender() {
@@ -320,9 +330,9 @@ function render() {
   const grid = $('grid');
   const shown = new Set(visible().map((i) => i.src));
   for (const img of sorted(state.images)) {
-    const card = state.cards.get(img.src);
-    card.hidden = !shown.has(img.src);
-    grid.appendChild(card); // moves the existing node into sorted position
+    const cell = state.cards.get(img.src);
+    cell.hidden = !shown.has(img.src);
+    grid.appendChild(cell); // moves the existing node into sorted position
   }
   for (const f of FORMATS) {
     document.querySelector(`[data-count="${f}"]`).textContent =
@@ -340,23 +350,39 @@ function updateActions() {
 }
 
 // ---------------------------------------------------------------------------
-// Preview modal
+// Preview modal (role=dialog: focus moves in, is trapped, and returns on close)
 // ---------------------------------------------------------------------------
+let modalOpener = null;
+
 function openModal(img) {
   const url = originalUrl(img.src);
+  modalOpener = document.activeElement;
   $('modal-img').src = url;
   $('modal-url').value = url;
   $('modal').hidden = false;
   $('modal-close').focus();
 }
+
 function closeModal() {
   $('modal').hidden = true;
   $('modal-img').removeAttribute('src');
+  modalOpener?.focus();
+  modalOpener = null;
+}
+
+function trapFocus(e) {
+  const first = $('modal-close');
+  const last = $('modal-url');
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
 // ---------------------------------------------------------------------------
 // Actions
 // ---------------------------------------------------------------------------
+const ZIP_FETCH_CONCURRENCY = 6;
+const ZIP_FETCH_TIMEOUT_MS = 30000; // per image, includes reading the body
+
 async function run(label, action) {
   const buttons = ['download-direct', 'download-zip', 'copy-links', 'rescan'].map($);
   buttons.forEach((b) => { b.disabled = true; });
@@ -384,28 +410,63 @@ async function downloadDirect() {
   return `Started ${list.length} download(s).`;
 }
 
+// Fetches with a small worker pool and a per-image timeout, so neither a large
+// selection nor one unresponsive host can exhaust memory or block the ZIP forever.
+// Returns, per image, either { blob } or { error }.
+async function fetchAll(list) {
+  const results = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++;
+      try {
+        const res = await fetch(originalUrl(list[i].src), { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        results[i] = { blob: await res.blob() };
+      } catch (error) {
+        results[i] = { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ZIP_FETCH_CONCURRENCY, list.length) }, worker));
+  return results;
+}
+
+// A blob: URL lives as long as this page; release it once Chrome has finished with it.
+function revokeWhenDone(downloadId, url) {
+  const onChanged = (delta) => {
+    if (delta.id !== downloadId || !delta.state || delta.state.current === 'in_progress') return;
+    chrome.downloads.onChanged.removeListener(onChanged);
+    URL.revokeObjectURL(url);
+  };
+  chrome.downloads.onChanged.addListener(onChanged);
+}
+
 async function downloadZip() {
   const list = await resolvedTargets();
-  const fetched = await Promise.allSettled(list.map(async (img) => {
-    const res = await fetch(originalUrl(img.src));
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return res.blob();
-  }));
+  const fetched = await fetchAll(list);
 
   const entries = [];
   fetched.forEach((r, i) => {
-    if (r.status !== 'fulfilled') return;
-    entries.push({ name: fileNameOf(list[i], i, r.value.type), blob: r.value });
+    if (!r.blob) return;
+    entries.push({ name: fileNameOf(list[i], i, r.blob.type), blob: r.blob });
   });
   const added = entries.length;
   if (added === 0) throw new Error(`Could not fetch any of the ${list.length} images.`);
 
-  const blob = await createZip(entries);
-  await chrome.downloads.download({
-    url: URL.createObjectURL(blob),
-    filename: `${DOWNLOAD_DIR}/images.zip`,
-    conflictAction: 'uniquify',
-  });
+  const url = URL.createObjectURL(await createZip(entries));
+  let id;
+  try {
+    id = await chrome.downloads.download({
+      url,
+      filename: `${DOWNLOAD_DIR}/images.zip`,
+      conflictAction: 'uniquify',
+    });
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    throw err;
+  }
+  revokeWhenDone(id, url);
   const failed = list.length - added;
   return failed ? `ZIP started with ${added} image(s); ${failed} could not be fetched.` : `ZIP started with ${added} image(s).`;
 }
@@ -484,18 +545,22 @@ function bindControls(tabId) {
 
   $('modal-close').addEventListener('click', closeModal);
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if ($('modal').hidden) return;
+    if (e.key === 'Escape') closeModal();
+    else if (e.key === 'Tab') trapFocus(e);
+  });
 }
 
-// Scan the tab and sync the grid. Cards for images that are still present are
+// Scan the tab and sync the grid. Cells for images that are still present are
 // kept (no thumbnail reload, selection preserved); gone ones are removed, new ones added.
 async function refresh(tabId) {
   const { images, skipped } = await scan(tabId);
   const grid = $('grid');
   const present = new Set(images.map((i) => i.src));
-  for (const [src, card] of state.cards) {
+  for (const [src, cell] of state.cards) {
     if (present.has(src)) continue;
-    card.remove();
+    cell.remove();
     state.cards.delete(src);
     state.selected.delete(src);
     state.dims.delete(src);
@@ -503,9 +568,9 @@ async function refresh(tabId) {
   }
   for (const img of images) {
     if (state.cards.has(img.src)) continue;
-    const card = buildCard(img);
-    state.cards.set(img.src, card);
-    grid.append(card);
+    const cell = buildCell(img);
+    state.cards.set(img.src, cell);
+    grid.append(cell);
   }
   state.images = images;
 
