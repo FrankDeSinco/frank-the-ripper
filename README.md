@@ -2,6 +2,8 @@
 
 **Frank The Ripper** is a powerful and lightweight Google Chrome extension (Manifest V3) designed to detect, preview, filter, and download images from any active webpage easily and efficiently.
 
+Requires Chrome 103 or newer.
+
 ## 🌟 Key Features
 
 * **Advanced Media Extraction:** Scans and collects images from standard `<img>` tags, CSS background images, HTML5 `<canvas>` elements, inline `<svg>` graphics, Base64 (Data URIs), lazy-loaded images (`data-src`, `srcset`), **Shadow DOM** roots, and **iFrames** across the webpage.
@@ -19,13 +21,23 @@
   * Hidden images are excluded from **Select all** and from every download or copy action.
 * **Flexible Sorting Options:** Sort discovered images by **Default Order**, **Name (A–Z)**, or **Resolution (Largest First)**.
 * **Image Dimension Badges:** Displays resolution details (e.g., `1920x1080`) directly on each thumbnail preview.
-* **Full Preview Modal:** Zoom into images and view their full direct URLs or Data URIs without leaving the extension popup. For images with a larger original, the original is shown.
+* **Full Preview Modal:** Zoom into images and view their full direct URLs or Data URIs without leaving the extension popup. For images with a larger original, the original is shown. The modal is keyboard accessible: focus moves into it, stays inside it, and returns to the preview button on close (Esc closes it).
 * **Multiple Download Options:**
   * **Direct Download:** Save selected images straight to your default downloads directory.
-  * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive.
+  * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive. Images are fetched six at a time with a 30-second limit each; an image that fails or times out is skipped and reported.
 * **Rescan:** Re-read the page after it changes (infinite scroll, lazy loading); your selection is kept for images that are still there.
 * **Bulk Copy Links:** Instantly copy all selected image URLs or Data URIs directly to your system clipboard.
 * **Expandable Layout:** Open the tool in a full browser tab for higher visibility and larger grid views.
+
+## 🔐 Permissions
+
+| Permission | Why it is needed |
+|---|---|
+| `scripting` | Injects the scanner into the current tab and its frames when you open the extension. |
+| `downloads` | Saves images and the ZIP into a `FrankTheRipper` folder in your downloads directory. |
+| `host_permissions: <all_urls>` | The scanner must run in the page and in cross-origin iframes on any site you choose to scan, and ZIP creation fetches image files from their hosts, which the browser only allows across origins with host permission. |
+
+The extension has no background script, no remote code, and no analytics. Page data is processed on your device; the only thing stored is a flag that records that you accepted the in-product disclosure.
 
 ## 📁 Project Folder Structure
 
@@ -52,7 +64,7 @@ Frank The Ripper/
 1. Navigate to any webpage containing images. On first use, read and accept the short in-product disclosure.
 2. Open **Frank The Ripper** from your Chrome extension toolbar. For pages with many images, click **Expand** to work in a full tab.
 3. Use the **format checkboxes** (JPG, PNG, WebP, Other), the **sort menu** and the **Min size** slider (or number box) to organize the extracted images and hide small ones.
-4. Click on individual image cards to select or deselect them. Use **Select all** or **Deselect** for quick selection.
+4. Click on individual image cards to select or deselect them (with the keyboard: Tab to a card, then Space or Enter). Use **Select all** or **Deselect** for quick selection.
 5. Choose your desired action:
    * **Download Direct:** Downloads all selected files individually.
    * **Download ZIP:** Packages all selected images into a downloadable `.zip` file.
@@ -61,8 +73,10 @@ Frank The Ripper/
 ## ⚠️ Notes and Limitations
 
 * **Original detection is heuristic.** The attribute names and CDN rewrite rules cover common cases, not every site. If no larger original loads, the scanned image is kept.
+* **Extra requests.** To look for originals, the extension requests guessed variants of image addresses (for example with size suffixes removed) in addition to the images the page uses. This is disclosed on first use.
 * **Bandwidth.** Verifying an original loads each candidate in full, four at a time. Pages with many multi-megabyte originals use real bandwidth.
-* **Popup lifetime.** The popup closes when it loses focus, which cancels original detection in progress. Use **Expand** for reliable results.
+* **Popup lifetime.** The popup closes when it loses focus, which cancels original detection in progress and may interrupt a ZIP download that is still starting. Use **Expand** for reliable results, especially for large selections.
 * **Short waits before actions.** Download and copy actions wait for original detection to finish, so a click right after a scan can pause briefly.
 * **Hotlink protection.** An original on a site that blocks hotlinking fails to load and the scanned URL is kept.
 * **No de-duplication.** Two thumbnails that resolve to the same original are both listed and would be downloaded twice.
+* **Coverage gaps.** Closed shadow roots, CSS pseudo-element backgrounds (`::before`/`::after`), `<video poster>`, and `mask-image`/`border-image` are not scanned.

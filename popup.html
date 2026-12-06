@@ -14,8 +14,8 @@
 
   <section id="consent" class="consent" hidden>
     <h2>Before you start</h2>
-    <p>Frank The Ripper reads the page you are viewing to find its images: image addresses, inline SVG and canvas pixels. This happens on your device. Nothing is sent to the developer or to any third party, and nothing is stored.</p>
-    <p>Showing previews and downloading images makes your browser request those images from the websites that host them.</p>
+    <p>Frank The Ripper reads the page you are viewing to find its images: image addresses, inline SVG and canvas pixels. This happens on your device. Nothing is sent to the developer or to any third party. The only thing saved is a flag remembering that you agreed.</p>
+    <p>Showing previews and downloading images makes your browser request those images from the websites that host them. To look for full-size originals, it also requests guessed variants of those addresses (for example with size suffixes or resize parameters removed) from the same or linked sites.</p>
     <button id="consent-accept" type="button">Agree and scan this page</button>
   </section>
 
@@ -39,14 +39,14 @@
       <button id="rescan" type="button" title="Scan the page again" disabled>Rescan</button>
     </div>
     <div class="row">
-      <label>Min size
-        <input type="range" id="min-size" min="0" max="5000" step="10" value="0">
-        <input type="number" id="min-size-value" min="0" step="1" value="0" style="width: 70px"> px
-      </label>
+      <span>Min size</span>
+      <input type="range" id="min-size" min="0" max="5000" step="10" value="0" aria-label="Minimum size in pixels (slider)">
+      <input type="number" id="min-size-value" min="0" step="1" value="0" style="width: 70px" aria-label="Minimum size in pixels (exact value)">
+      <span>px</span>
     </div>
   </section>
 
-  <main id="grid" class="grid" aria-live="polite"></main>
+  <main id="grid" class="grid"></main>
 
   <footer class="actions">
     <div id="status" class="status" role="status"></div>
@@ -58,10 +58,10 @@
   </footer>
 
   <div id="modal" class="modal" hidden>
-    <div class="modal-body">
+    <div class="modal-body" role="dialog" aria-modal="true" aria-label="Image preview">
       <button id="modal-close" type="button">Close</button>
       <img id="modal-img" alt="Full preview">
-      <textarea id="modal-url" readonly rows="4"></textarea>
+      <textarea id="modal-url" readonly rows="4" aria-label="Image address"></textarea>
     </div>
   </div>
 

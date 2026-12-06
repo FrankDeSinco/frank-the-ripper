@@ -39,25 +39,27 @@ async function createZip(entries) {
   const directory = [];
   let offset = 0;
   for (const { name, blob } of entries) {
-    const data = new Uint8Array(await blob.arrayBuffer());
+    // Bytes are read only for the CRC and released after each entry. The Blob
+    // itself goes into the archive, so no second copy is kept in memory.
+    const crc = crc32(new Uint8Array(await blob.arrayBuffer()));
+    const size = blob.size;
     const nameBytes = encoder.encode(name);
-    const crc = crc32(data);
     parts.push(
       record(30, [
         [0, 4, 0x04034b50], [4, 2, 20], [6, 2, UTF8_NAMES], [8, 2, 0], [10, 2, dosTime], [12, 2, dosDate],
-        [14, 4, crc], [18, 4, data.length], [22, 4, data.length], [26, 2, nameBytes.length],
+        [14, 4, crc], [18, 4, size], [22, 4, size], [26, 2, nameBytes.length],
       ]),
       nameBytes,
-      data,
+      blob,
     );
     directory.push(
       record(46, [
         [0, 4, 0x02014b50], [4, 2, 20], [6, 2, 20], [8, 2, UTF8_NAMES], [10, 2, 0], [12, 2, dosTime], [14, 2, dosDate],
-        [16, 4, crc], [20, 4, data.length], [24, 4, data.length], [28, 2, nameBytes.length], [42, 4, offset],
+        [16, 4, crc], [20, 4, size], [24, 4, size], [28, 2, nameBytes.length], [42, 4, offset],
       ]),
       nameBytes,
     );
-    offset += 30 + nameBytes.length + data.length;
+    offset += 30 + nameBytes.length + size;
     if (offset > 0xffffffff) throw new Error('ZIP would exceed 4 GB (ZIP64 is not supported).');
   }
 
