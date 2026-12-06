@@ -23,8 +23,8 @@ Requires Chrome 103 or newer.
 * **Image Dimension Badges:** Displays resolution details (e.g., `1920x1080`) directly on each thumbnail preview.
 * **Full Preview Modal:** Zoom into images and view their full direct URLs or Data URIs without leaving the extension popup. For images with a larger original, the original is shown. The modal is keyboard accessible: focus moves into it, stays inside it, and returns to the preview button on close (Esc closes it).
 * **Multiple Download Options:**
-  * **Direct Download:** Save selected images straight to your default downloads directory.
-  * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive. Images are fetched six at a time with a 30-second limit each; an image that fails or times out is skipped and reported.
+  * **Direct Download:** Save selected images straight to your default downloads directory. File names keep the image extension from the page's URL only if it is an image extension; otherwise it is derived from the file type or set to `.img`.
+  * **ZIP Archive:** Compress selected images (including decoded Base64, Canvas, and SVG files) into a single `.zip` file archive. Images are fetched six at a time with a 30-second limit each, with your cookies for that site (the same as Direct download). An image that fails, times out or is not served as an image is skipped and reported.
 * **Rescan:** Re-read the page after it changes (infinite scroll, lazy loading); your selection is kept for images that are still there.
 * **Bulk Copy Links:** Instantly copy all selected image URLs or Data URIs directly to your system clipboard.
 * **Expandable Layout:** Open the tool in a full browser tab for higher visibility and larger grid views.
@@ -78,5 +78,6 @@ Frank The Ripper/
 * **Popup lifetime.** The popup closes when it loses focus, which cancels original detection in progress and may interrupt a ZIP download that is still starting. Use **Expand** for reliable results, especially for large selections.
 * **Short waits before actions.** Download and copy actions wait for original detection to finish, so a click right after a scan can pause briefly.
 * **Hotlink protection.** An original on a site that blocks hotlinking fails to load and the scanned URL is kept.
+* **Many images.** Sorting by resolution or filtering by size while sizes are still arriving refreshes the grid a few times per second, not on every result. Scanning reads the style of every element in every frame and re-encodes every canvas on each scan, so very large or animated pages scan slowly.
 * **No de-duplication.** Two thumbnails that resolve to the same original are both listed and would be downloaded twice.
 * **Coverage gaps.** Closed shadow roots, CSS pseudo-element backgrounds (`::before`/`::after`), `<video poster>`, and `mask-image`/`border-image` are not scanned.
