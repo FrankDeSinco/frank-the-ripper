@@ -17,6 +17,7 @@ function scanFrame() {
   // Attributes zoom/lightbox/lazy-load plugins use to point at the full-size file.
   const ORIGINAL_ATTRS = ['data-original', 'data-orig-file', 'data-large_image', 'data-zoom-image', 'data-full-url', 'data-hires'];
   const IMAGE_PATH = /\.(?:jpe?g|png|webp|gif|avif|bmp|tiff?)$/i;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
   const add = (src, kind, hints = []) => {
     if (!src) return;
@@ -48,6 +49,9 @@ function scanFrame() {
   const walk = (root) => {
     for (const el of root.querySelectorAll('*')) {
       const tag = el.localName;
+      // Only HTML elements and the outer <svg> can have a CSS background; skipping the
+      // path/g/... inside inline SVGs saves a getComputedStyle call per node on icon-heavy pages.
+      if (el.namespaceURI === SVG_NS && tag !== 'svg') continue;
 
       if (tag === 'img') {
         const hints = ORIGINAL_ATTRS.map((a) => absolute(el.getAttribute(a))).filter(Boolean);
@@ -94,7 +98,10 @@ function scanFrame() {
 // ---------------------------------------------------------------------------
 // Pure helpers
 // ---------------------------------------------------------------------------
-const MIME_EXT = { 'svg+xml': 'svg', jpeg: 'jpg' };
+const MIME_EXT = { 'svg+xml': 'svg', jpeg: 'jpg', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico' };
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'bmp', 'svg', 'tif', 'tiff', 'ico']);
+// Servers often label images application/octet-stream; anything else (text/html, JSON, ...) is not an image.
+const isImageType = (type) => type === '' || type.startsWith('image/') || type === 'application/octet-stream';
 const extFromMime = (mime) => {
   const sub = /^image\/([a-z0-9.+-]+)/i.exec(mime)?.[1].toLowerCase();
   return sub ? (MIME_EXT[sub] ?? sub) : '';
@@ -119,12 +126,17 @@ function baseNameOf(src) {
 }
 
 // Unique, ordered file name. mimeType is only known after fetching (ZIP path).
+// The page controls the URL, so it must not decide the saved file type (e.g. 'x.exe'):
+// an extension is kept only if it is an image one; otherwise it comes from the MIME
+// type or the data: URI, and as a last resort the name gets '.img'.
 function fileNameOf(img, index, mimeType = '') {
   const src = originalUrl(img.src);
   let name = baseNameOf(src);
-  if (!/\.[a-z0-9]{2,5}$/i.test(name)) {
-    const ext = extOf(src) || extFromMime(mimeType);
-    if (ext) name += '.' + ext;
+  const current = /\.([a-z0-9]{2,5})$/i.exec(name)?.[1].toLowerCase();
+  if (!IMAGE_EXTS.has(current)) {
+    const fromData = src.startsWith('data:') ? extOf(src) : '';
+    const ext = [extFromMime(mimeType), fromData].find((e) => IMAGE_EXTS.has(e)) ?? 'img';
+    name += '.' + ext;
   }
   return `${String(index + 1).padStart(3, '0')}-${name}`;
 }
@@ -207,6 +219,7 @@ const state = {
   dims: new Map(),         // src -> { w, h }, filled when thumbnails load
   cards: new Map(),        // src -> cell element (.cell wraps the .card and its preview button)
   originals: new Map(),    // src -> { url, w, h } (url === src when no larger original was found)
+  order: [],               // src values in the order the cells currently sit in the grid
   resolving: Promise.resolve(),
 };
 
@@ -246,7 +259,8 @@ async function resolvedTargets() {
 function sorted(list) {
   const copy = [...list];
   if (state.sort === 'name') {
-    copy.sort((a, b) => baseNameOf(a.src).localeCompare(baseNameOf(b.src)));
+    const names = new Map(copy.map((i) => [i.src, baseNameOf(i.src)]));
+    copy.sort((a, b) => names.get(a.src).localeCompare(names.get(b.src)));
   } else if (state.sort === 'resolution') {
     const area = (i) => { const d = sizeOf(i.src); return d ? d.w * d.h : 0; };
     copy.sort((a, b) => area(b) - area(a));
@@ -319,25 +333,29 @@ function syncCard(src) {
 
 // Cells are built once; filtering/sorting only hides and reorders them,
 // so thumbnails are never reloaded.
-let renderQueued = false;
+// Late results (thumbnail loads, original probes) re-render at most a few times per
+// second: large pages are not re-laid-out on every result and cards do not jump
+// under the pointer while sizes are still arriving.
+const RENDER_THROTTLE_MS = 400;
+let renderTimer = 0;
 function scheduleRender() {
-  if (renderQueued) return;
-  renderQueued = true;
-  requestAnimationFrame(() => { renderQueued = false; render(); });
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => { renderTimer = 0; render(); }, RENDER_THROTTLE_MS);
 }
 
 function render() {
   const grid = $('grid');
   const shown = new Set(visible().map((i) => i.src));
-  for (const img of sorted(state.images)) {
-    const cell = state.cards.get(img.src);
-    cell.hidden = !shown.has(img.src);
-    grid.appendChild(cell); // moves the existing node into sorted position
+  const order = sorted(state.images).map((i) => i.src);
+  for (const src of order) state.cards.get(src).hidden = !shown.has(src);
+  // Moving every cell is the expensive part, so only do it when the order changed.
+  if (order.length !== state.order.length || order.some((src, i) => src !== state.order[i])) {
+    for (const src of order) grid.appendChild(state.cards.get(src)); // moves the existing node
+    state.order = order;
   }
-  for (const f of FORMATS) {
-    document.querySelector(`[data-count="${f}"]`).textContent =
-      state.images.filter((i) => i.format === f).length;
-  }
+  const counts = Object.fromEntries(FORMATS.map((f) => [f, 0]));
+  for (const i of state.images) counts[i.format]++;
+  for (const f of FORMATS) document.querySelector(`[data-count="${f}"]`).textContent = counts[f];
   updateActions();
 }
 
@@ -397,41 +415,6 @@ async function run(label, action) {
   }
 }
 
-async function downloadDirect() {
-  const list = await resolvedTargets();
-  const results = await Promise.allSettled(list.map((img, i) =>
-    chrome.downloads.download({
-      url: originalUrl(img.src),
-      filename: `${DOWNLOAD_DIR}/${fileNameOf(img, i)}`,
-      conflictAction: 'uniquify',
-    })));
-  const failed = results.filter((r) => r.status === 'rejected');
-  if (failed.length) throw new Error(`${failed.length} of ${list.length} downloads failed: ${failed[0].reason.message}`);
-  return `Started ${list.length} download(s).`;
-}
-
-// Fetches with a small worker pool and a per-image timeout, so neither a large
-// selection nor one unresponsive host can exhaust memory or block the ZIP forever.
-// Returns, per image, either { blob } or { error }.
-async function fetchAll(list) {
-  const results = new Array(list.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < list.length) {
-      const i = next++;
-      try {
-        const res = await fetch(originalUrl(list[i].src), { signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS) });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        results[i] = { blob: await res.blob() };
-      } catch (error) {
-        results[i] = { error };
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(ZIP_FETCH_CONCURRENCY, list.length) }, worker));
-  return results;
-}
-
 // A blob: URL lives as long as this page; release it once Chrome has finished with it.
 function revokeWhenDone(downloadId, url) {
   const onChanged = (delta) => {
@@ -440,6 +423,65 @@ function revokeWhenDone(downloadId, url) {
     URL.revokeObjectURL(url);
   };
   chrome.downloads.onChanged.addListener(onChanged);
+}
+
+// Starts one download. With revoke, `url` is a blob: URL this page created and is released afterwards.
+async function startDownload(url, filename, revoke = false) {
+  let id;
+  try {
+    id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
+  } catch (err) {
+    if (revoke) URL.revokeObjectURL(url);
+    throw err;
+  }
+  if (revoke) revokeWhenDone(id, url);
+  return id;
+}
+
+// Chrome limits URL length (about 2 MB), which a large canvas data: URI can exceed,
+// so data: URIs are handed over as blob: URLs.
+async function downloadImage(url, filename) {
+  if (!url.startsWith('data:')) return startDownload(url, filename);
+  const blob = await (await fetch(url)).blob();
+  return startDownload(URL.createObjectURL(blob), filename, true);
+}
+
+async function downloadDirect() {
+  const list = await resolvedTargets();
+  const results = await Promise.allSettled(list.map((img, i) =>
+    downloadImage(originalUrl(img.src), `${DOWNLOAD_DIR}/${fileNameOf(img, i)}`)));
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length) throw new Error(`${failed.length} of ${list.length} downloads failed: ${failed[0].reason.message}`);
+  return `Started ${list.length} download(s).`;
+}
+
+// Fetches with a small worker pool and a per-image timeout, so neither a large
+// selection nor one unresponsive host can exhaust memory or block the ZIP forever.
+// Cookies are sent (credentials: 'include') so a ZIP can fetch what Direct download and the
+// thumbnails already get. Responses that are not images are rejected.
+// Returns, per image, either { blob } or { error }.
+async function fetchAll(list) {
+  const results = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const i = next++;
+      try {
+        const res = await fetch(originalUrl(list[i].src), {
+          credentials: 'include',
+          signal: AbortSignal.timeout(ZIP_FETCH_TIMEOUT_MS),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (!isImageType(blob.type)) throw new Error(`not an image (${blob.type})`);
+        results[i] = { blob };
+      } catch (error) {
+        results[i] = { error };
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(ZIP_FETCH_CONCURRENCY, list.length) }, worker));
+  return results;
 }
 
 async function downloadZip() {
@@ -455,20 +497,9 @@ async function downloadZip() {
   if (added === 0) throw new Error(`Could not fetch any of the ${list.length} images.`);
 
   const url = URL.createObjectURL(await createZip(entries));
-  let id;
-  try {
-    id = await chrome.downloads.download({
-      url,
-      filename: `${DOWNLOAD_DIR}/images.zip`,
-      conflictAction: 'uniquify',
-    });
-  } catch (err) {
-    URL.revokeObjectURL(url);
-    throw err;
-  }
-  revokeWhenDone(id, url);
+  await startDownload(url, `${DOWNLOAD_DIR}/images.zip`, true);
   const failed = list.length - added;
-  return failed ? `ZIP started with ${added} image(s); ${failed} could not be fetched.` : `ZIP started with ${added} image(s).`;
+  return failed ? `ZIP started with ${added} image(s); ${failed} could not be fetched as images.` : `ZIP started with ${added} image(s).`;
 }
 
 async function copyLinks() {
