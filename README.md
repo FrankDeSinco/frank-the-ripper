@@ -152,7 +152,7 @@ Click **Expand** to open the extension in a full tab for larger selections and m
 | Permission | Purpose |
 |---|---|
 | `scripting` | Inject the scanner into the current tab and readable frames. |
-| `downloads` | Save files and ZIP archives in a `FrankTheRipper` downloads folder. |
+| `downloads` | Save files and ZIP archives to your downloads folder, with an `ftrYYYYMMDD_` filename prefix. |
 | `host_permissions: <all_urls>` | Read pages and fetch images across origins on sites the user chooses to scan. |
 
 There is no background script, remote code, analytics service, or server submission. Page data is processed on the device. The only stored preference is a flag recording acceptance of the in-product disclosure.
