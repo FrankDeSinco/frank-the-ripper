@@ -128,7 +128,7 @@ The icon now stays visible for one-click access.
 | Permission | Why it is needed |
 |---|---|
 | `scripting` | Runs the image scanner in the current tab when you open the extension. |
-| `downloads` | Saves images and ZIP files into a `FrankTheRipper` folder in your downloads directory. |
+| `downloads` | Saves images and ZIP files to your downloads directory, with an `ftrYYYYMMDD_` filename prefix. |
 | `host_permissions: <all_urls>` | Lets the scanner read pages and fetch images from any site you choose to scan. |
 
 Everything runs on your device. There is no analytics and no remote code. The only thing stored is a flag that remembers you accepted the in-product disclosure.

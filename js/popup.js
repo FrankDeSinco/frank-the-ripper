@@ -5,7 +5,11 @@ const FORMATS = ['jpg', 'png', 'webp', 'other'];
 // Scanned URLs come from the page and are untrusted: only these schemes may be
 // fetched or downloaded with the extension's privileges (never file:, ftp:, javascript:, data:text/*).
 const ALLOWED_SRC = /^(?:https?:\/\/|data:image\/)/i;
-const DOWNLOAD_DIR = 'FrankTheRipper';
+// Marks saved files in the Downloads folder, e.g. 'ftr20261210_'.
+function filePrefix(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `ftr${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_`;
+}
 
 // ---------------------------------------------------------------------------
 // Page scanner. Serialized by chrome.scripting.executeScript and run inside
@@ -429,7 +433,7 @@ function revokeWhenDone(downloadId, url) {
 async function startDownload(url, filename, revoke = false) {
   let id;
   try {
-    id = await chrome.downloads.download({ url, filename, conflictAction: 'uniquify' });
+    id = await chrome.downloads.download({ url, filename: filePrefix() + filename, conflictAction: 'uniquify' });
   } catch (err) {
     if (revoke) URL.revokeObjectURL(url);
     throw err;
@@ -449,7 +453,7 @@ async function downloadImage(url, filename) {
 async function downloadDirect() {
   const list = await resolvedTargets();
   const results = await Promise.allSettled(list.map((img, i) =>
-    downloadImage(originalUrl(img.src), `${DOWNLOAD_DIR}/${fileNameOf(img, i)}`)));
+    downloadImage(originalUrl(img.src), fileNameOf(img, i))));
   const failed = results.filter((r) => r.status === 'rejected');
   if (failed.length) throw new Error(`${failed.length} of ${list.length} downloads failed: ${failed[0].reason.message}`);
   return `Started ${list.length} download(s).`;
@@ -497,7 +501,7 @@ async function downloadZip() {
   if (added === 0) throw new Error(`Could not fetch any of the ${list.length} images.`);
 
   const url = URL.createObjectURL(await createZip(entries));
-  await startDownload(url, `${DOWNLOAD_DIR}/images.zip`, true);
+  await startDownload(url, 'images.zip', true);
   const failed = list.length - added;
   return failed ? `ZIP started with ${added} image(s); ${failed} could not be fetched as images.` : `ZIP started with ${added} image(s).`;
 }
